@@ -835,6 +835,30 @@ namespace ModsLibCS1.UI
             return view;
         }
 
+        /// <summary>
+        /// The pages of a window that grows with the one it shows, up to the screen, and scrolls only
+        /// the one the screen has no room for (<see cref="FittedView"/>). <paramref name="window"/>: the
+        /// component <see cref="AddFrame"/> dressed, whose height this sets from now on.
+        /// <paramref name="position"/> and <paramref name="width"/>: where its pages go;
+        /// <paramref name="bottom"/>: the room under them. The bar shows in the margin right of the pages.
+        /// <paramref name="frame"/>: fits it again when the screen changes.
+        /// </summary>
+        public FittedView AddFittedView(UIComponent window, Frame frame, Vector3 position, float width, float bottom, float minHeight)
+        {
+            FittedView view = new FittedView
+            {
+                Window = window,
+                Top = position.y,
+                Bottom = bottom,
+                MinHeight = minHeight,
+                Scroll = AddScrollView(window, position, new Vector2(width, Mathf.Max(minHeight, 10f)), position.x + width + 4f),
+            };
+            view.Scroll.OnlyWhenNeeded = true;
+            if (frame != null)
+                frame.ScreenChanged += view.Fit;
+            return view;
+        }
+
         /// <summary>The library's scroll-bar pill, shared by every skin.</summary>
         public const string ScrollSprite = "scroll";
 
@@ -1374,8 +1398,10 @@ namespace ModsLibCS1.UI
             };
             frame.Close = close;
 
-            UIDragHandle drag = panel.AddUIComponent<UIDragHandle>();
+            PanelDragHandle drag = panel.AddUIComponent<PanelDragHandle>();
             drag.target = panel;
+            drag.Frame = frame;
+            drag.LaidFor = ScreenSize(panel);
             frame.Drag = drag;
 
             frame.Layout = width =>
@@ -1425,21 +1451,30 @@ namespace ModsLibCS1.UI
         }
 
         /// <summary>
-        /// Keeps a top-level component on the screen (the game's UI is 1080 high at any
-        /// resolution): a panel that grew downwards, or a button saved where a smaller screen
-        /// has no room.
+        /// Keeps a component on the screen: a panel that grew downwards, or a button saved where a
+        /// smaller screen has no room. One larger than the screen keeps its top left corner there: the
+        /// title bar a panel is dragged by.
         /// </summary>
         public static void KeepOnScreen(UIComponent component)
         {
-            UIView view = component.GetUIView();
-            if (view == null)
-                return;
+            Vector2 screen = ScreenSize(component);
+            Vector3 at = component.absolutePosition;
+            float x = Mathf.Clamp(at.x, 0f, Mathf.Max(0f, Mathf.Floor(screen.x - component.width)));
+            float y = Mathf.Clamp(at.y, 0f, Mathf.Max(0f, Mathf.Floor(screen.y - component.height)));
+            // (Not over a rounding error: a panel's drag handle asks this every frame.)
+            if (Mathf.Abs(x - at.x) > 0.1f || Mathf.Abs(y - at.y) > 0.1f)
+                component.absolutePosition = new Vector3(x, y, at.z);
+        }
 
-            Vector3 at = component.relativePosition;
-            float x = Mathf.Clamp(at.x, 0f, Mathf.Max(0f, Mathf.Floor(view.fixedWidth - component.width)));
-            float y = Mathf.Clamp(at.y, 0f, Mathf.Max(0f, Mathf.Floor(view.fixedHeight - component.height)));
-            if (x != at.x || y != at.y)
-                component.relativePosition = new Vector3(x, y, at.z);
+        /// <summary>
+        /// The screen in the UI's units. 1080 high in the game itself, at any resolution, more with the UI
+        /// Resolution mod; the width follows the screen's shape (1920 at 16:9 alone: 2580 at 21:9, 1728 at
+        /// 16:10), which UIView.fixedWidth does not say: it stays 1920.
+        /// </summary>
+        public static Vector2 ScreenSize(UIComponent component)
+        {
+            UIView view = component != null ? component.GetUIView() : null;
+            return view != null ? view.GetScreenResolution() : new Vector2(1920f, 1080f);
         }
 
         // ------------------------------------------------------------------ key binding

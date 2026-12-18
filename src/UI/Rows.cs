@@ -190,7 +190,20 @@ namespace ModsLibCS1.UI
         public UIButton Close;
         public UIDragHandle Drag;
 
+        /// <summary>
+        /// The screen changed size in UI units (another resolution, another UI size) since the panel was
+        /// laid out: a panel that limits its height to the screen does so again here. Only while the
+        /// panel shows, or as it is opened again after the change.
+        /// </summary>
+        public event Action ScreenChanged;
+
         internal Action<float> Layout;
+
+        internal void OnScreenChanged()
+        {
+            if (ScreenChanged != null)
+                ScreenChanged();
+        }
 
         /// <summary>Lays the title bar out again for a new panel width.</summary>
         public void Resize(float width)

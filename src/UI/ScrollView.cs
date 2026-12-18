@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using ColossalFramework.UI;
 using UnityEngine;
 
@@ -17,7 +18,8 @@ namespace ModsLibCS1.UI
     /// strip never take its clicks. The wheel climbs from the control under the mouse through its
     /// parents until one uses it (UIComponent.OnMouseWheelEvenIfInactive); a slider uses it unless
     /// told not to, so the sliders of a page shown here are (UISlider.enableMouseWheel): the wheel
-    /// moves the page, never a setting the mouse happens to pass over.
+    /// moves the page, never a setting the mouse happens to pass over. (With
+    /// <see cref="OnlyWhenNeeded"/>, only while there is something to scroll.)
     /// </remarks>
     public sealed class ScrollView
     {
@@ -30,7 +32,15 @@ namespace ModsLibCS1.UI
         /// <summary>How far one notch of the wheel moves the page.</summary>
         public float WheelStep = 68f;
 
+        /// <summary>
+        /// A page that fits is left as if there were no window round it: nothing clipped, its sliders
+        /// taking the wheel (<see cref="FittedView"/>). False: clipped always, its sliders never take it.
+        /// </summary>
+        public bool OnlyWhenNeeded;
+
         private UIComponent _page;
+        private readonly List<UISlider> _wheelSliders = new List<UISlider>();   // the shown page's
+        private bool _wheelOnSliders;
         private float _height;
         private bool _setting;
 
@@ -63,9 +73,16 @@ namespace ModsLibCS1.UI
         {
             if (page != _page)
             {
+                // The page going keeps its sliders as it came: found again when it is shown.
+                WheelOnSliders(true);
                 _page = page;
+                _wheelSliders.Clear();
                 foreach (UISlider slider in page.GetComponentsInChildren<UISlider>(true))
-                    slider.enableMouseWheel = false;
+                {
+                    if (slider.enableMouseWheel)
+                        _wheelSliders.Add(slider);
+                }
+                _wheelOnSliders = true;
             }
 
             SetHeight(height);
@@ -77,6 +94,11 @@ namespace ModsLibCS1.UI
             _height = height;
             if (_page == null)
                 return;
+
+            bool scrolls = !OnlyWhenNeeded || MaxOffset > 0.5f;
+            if (Viewport.clipChildren != scrolls)
+                Viewport.clipChildren = scrolls;
+            WheelOnSliders(!scrolls);
 
             float offset = Mathf.Clamp(Offset, 0f, MaxOffset);
             if (Bar != null)
@@ -145,6 +167,19 @@ namespace ModsLibCS1.UI
             ScrollTo(offset);
         }
 
+        private void WheelOnSliders(bool wanted)
+        {
+            if (wanted == _wheelOnSliders)
+                return;
+
+            _wheelOnSliders = wanted;
+            foreach (UISlider slider in _wheelSliders)
+            {
+                if (slider != null)
+                    slider.enableMouseWheel = wanted;
+            }
+        }
+
         internal void Wire()
         {
             Viewport.eventMouseWheel += (component, p) =>
@@ -169,8 +204,36 @@ namespace ModsLibCS1.UI
         /// <summary>Whole units, or the text goes soft.</summary>
         private void Place(float offset)
         {
-            if (_page != null)
-                _page.relativePosition = new Vector3(_page.relativePosition.x, -Mathf.Round(offset));
+            if (_page == null)
+                return;
+
+            float y = -Mathf.Round(offset);
+            if (Mathf.Abs(y - _page.relativePosition.y) > 0.5f)
+                ClosePopup();
+
+            _page.relativePosition = new Vector3(_page.relativePosition.x, y);
+        }
+
+        /// <summary>
+        /// An open dropdown list or colour picker is closed as the page moves: the game places one where
+        /// its row stands as it opens, on the window itself, and it would stay there as the row scrolls
+        /// away. Its focus is taken, and the game closes it then (UIDropDown and UIColorField.LateUpdate;
+        /// a colour picked so far is kept). A text field being typed in keeps its focus.
+        /// </summary>
+        private void ClosePopup()
+        {
+            UIComponent focused = UIView.activeComponent;
+            if (focused == null || focused.GetRootContainer() != Viewport.GetRootContainer())
+                return;
+
+            for (Transform at = focused.transform; at != null; at = at.parent)
+            {
+                if (at.GetComponent<UIListBox>() != null || at.GetComponent<UIColorPicker>() != null)
+                {
+                    focused.Unfocus();
+                    return;
+                }
+            }
         }
     }
 }
